@@ -7,7 +7,8 @@ const formatter = new Intl.DateTimeFormat("sv-SE", {
 const now = new Date();
 const dayAt = offset => formatter.format(new Date(now.getTime() + offset * 86400000));
 const today = dayAt(0);
-const cutoff = dayAt(-89);
+const historyDays = 365;
+const cutoff = dayAt(1 - historyDays);
 const year = Number(today.slice(0, 4));
 const months = [
     /^(jan|янв|січ)/i, /^(feb|фев|лют)/i, /^(mar|мар|бер)/i,
@@ -61,12 +62,17 @@ if (!["мои продажи", "my sales", "мої продажі"].some(label =
 }
 
 const balance = money(text(page, ".badge-balance"));
+let sellerID = null;
+try {
+    const raw = JSON.parse(page.body?.getAttribute("data-app-data") || "{}").userId;
+    if (/^\d+$/.test(String(raw))) sellerID = String(raw);
+} catch { /* The sales still work if FunPay changes the profile metadata. */ }
 const orders = new Map();
 let current = page;
 let cursor = null;
 let complete = false;
 let skipped = false;
-for (let index = 0; index < 12; index++) {
+for (let index = 0; index < 16; index++) {
     let older = false;
     for (const row of current.querySelectorAll("a.tc-item")) {
         const day = parseDay(text(row, ".tc-date-time"));
@@ -75,14 +81,20 @@ for (let index = 0; index < 12; index++) {
         const id = text(row, ".tc-order").replace(/^#/, "");
         const cost = money(text(row, ".tc-price"));
         if (!/^[A-Z0-9]{8}$/.test(id) || !cost) { skipped = true; continue; }
-        const status = row.classList.contains("warning") ? "REFUNDED" : row.classList.contains("info") ? "PAID" : "CLOSED";
+        const label = text(row, ".tc-status").toLowerCase();
+        let status;
+        if (/спор|диспут|disput/.test(label)) status = "DISPUTED";
+        else if (/не оплачен|не сплачено|unpaid/.test(label)) status = "UNPAID";
+        else if (/частичн|частков|partial/.test(label) && /возврат|повернен|refund/.test(label)) status = "PARTIALLY_REFUNDED";
+        else status = row.classList.contains("warning") ? "REFUNDED" : row.classList.contains("info") ? "PAID" : "CLOSED";
         const title = text(row, ".order-desc div").split(/, [^,]+, [\d ]+ шт\./)[0].slice(0, 120)
             || text(row, ".text-muted") || "Заказ FunPay";
-        orders.set(id, { id, day, status, title, price: cost.value, currency: cost.currency });
+        const buyer = text(row, ".media-user-name span").slice(0, 100) || null;
+        orders.set(id, { id, day, status, title, price: cost.value, currency: cost.currency, buyer });
     }
     const next = current.querySelector('input[name="continue"]')?.value;
     if (!next || older) { complete = !skipped; break; }
-    if (next === cursor || index === 11) break;
+    if (next === cursor || index === 15) break;
     cursor = next;
     try {
         current = await fetchPage("/orders/trade", new URLSearchParams({ continue: cursor }));
@@ -93,5 +105,5 @@ for (let index = 0; index < 12; index++) {
 return JSON.stringify({
     as_of: today, updated_at: now.toISOString().replace(/\.\d{3}Z$/, "Z"), complete,
     balance: balance?.value ?? null, balance_currency: balance?.currency ?? null,
-    orders: Array.from(orders.values())
+    history_days: historyDays, seller_id: sellerID, orders: Array.from(orders.values())
 });

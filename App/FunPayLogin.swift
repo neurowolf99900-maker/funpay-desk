@@ -5,10 +5,34 @@ import WebKit
 final class FunPayLogin: ObservableObject {
     static let home = URL(string: "https://funpay.com/")!
     static let sales = URL(string: "https://funpay.com/orders/trade")!
-    let browser = WKWebView()
+    let browser: WKWebView
+
+    init() {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        browser = WKWebView(frame: .zero, configuration: configuration)
+    }
+
+    func profile(for seller: String?) -> URL {
+        guard let seller, !seller.isEmpty, seller.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            return Self.home
+        }
+        return Self.home.appending(path: "users").appending(component: seller).appending(path: "")
+    }
 
     func open(_ url: URL) {
         browser.load(URLRequest(url: url))
+    }
+
+    func restoreDashboard() async throws -> Dashboard {
+        open(Self.home)
+        for _ in 0..<80 {
+            try await Task.sleep(for: .milliseconds(200))
+            if browser.url != nil, !browser.isLoading {
+                return try await dashboard()
+            }
+        }
+        throw LoginError.unavailable
     }
 
     func dashboard() async throws -> Dashboard {
@@ -50,6 +74,7 @@ private struct FunPayBrowser: UIViewRepresentable {
 struct FunPayLoginSheet: View {
     @Environment(\.dismiss) private var dismiss
     let login: FunPayLogin
+    var initialPage: URL? = nil
     let complete: (Dashboard) -> Void
     @State private var loading = false
     @State private var error: String?
@@ -74,7 +99,7 @@ struct FunPayLoginSheet: View {
                 .frame(maxWidth: .infinity)
                 .background(.bar)
             }
-            .navigationTitle("Вход в FunPay")
+            .navigationTitle(initialPage == nil ? "Вход в FunPay" : "FunPay")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -86,7 +111,11 @@ struct FunPayLoginSheet: View {
             }
         }
         .onAppear {
-            if login.browser.url == nil { login.open(FunPayLogin.sales) }
+            if let initialPage {
+                login.open(initialPage)
+            } else if login.browser.url == nil {
+                login.open(FunPayLogin.sales)
+            }
         }
     }
 

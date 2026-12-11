@@ -8,6 +8,7 @@ struct Sale: Codable, Identifiable {
     let status: String
     let price: Double
     let currency: String
+    var buyer: String? = nil
 
     var statusText: String {
         switch status {
@@ -15,11 +16,14 @@ struct Sale: Codable, Identifiable {
         case "PAID": "Оплачен"
         case "REFUNDED": "Возврат"
         case "PARTIALLY_REFUNDED": "Частичный возврат"
+        case "UNPAID": "Не оплачен"
+        case "DISPUTED": "Спор"
         default: "Другой статус"
         }
     }
 
     var refunded: Bool { status == "REFUNDED" || status == "PARTIALLY_REFUNDED" }
+    var needsAttention: Bool { refunded || status == "DISPUTED" }
     var orderURL: URL? { URL(string: "https://funpay.com/orders/")?.appendingPathComponent(id) }
 }
 
@@ -30,6 +34,8 @@ struct Dashboard: Codable {
     let asOf: String
     let complete: Bool
     let orders: [Sale]
+    var historyDays: Int? = nil
+    var sellerId: String? = nil
 
     func period(_ days: Int) -> [Sale] {
         let parts = asOf.split(separator: "-").compactMap { Int($0) }
@@ -59,6 +65,27 @@ struct Dashboard: Codable {
                  status: index % 7 == 0 ? "REFUNDED" : index % 5 == 0 ? "PAID" : "CLOSED",
                  price: Double(12 + index * 2), currency: "RUB")
         })
+    }
+}
+
+enum DashboardCache {
+    private static func file(_ name: String) throws -> URL {
+        let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                     appropriateFor: nil, create: true)
+        return directory.appendingPathComponent(name)
+    }
+
+    static func read<Value: Decodable>(_ type: Value.Type, name: String) -> Value? {
+        guard let url = try? file(name), let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    static func save<Value: Encodable>(_ value: Value, name: String) throws {
+        var url = try file(name)
+        try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtection])
+        var resource = URLResourceValues()
+        resource.isExcludedFromBackup = true
+        try url.setResourceValues(resource)
     }
 }
 
