@@ -25,6 +25,7 @@ struct Sale: Codable, Identifiable {
 
 struct Dashboard: Codable {
     let balance: Double?
+    var balanceCurrency: String? = nil
     let updatedAt: Date
     let asOf: String
     let complete: Bool

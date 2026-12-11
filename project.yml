@@ -6,7 +6,11 @@ targets:
   FunPayDesk:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes: [FunPaySales.js]
+      - path: App/FunPaySales.js
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.funpaydesk.seller
@@ -16,8 +20,8 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: FunPay Desk
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1"
+        CURRENT_PROJECT_VERSION: "2"
 schemes:
   FunPayDesk:
     build:

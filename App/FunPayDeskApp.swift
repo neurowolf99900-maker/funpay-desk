@@ -17,6 +17,9 @@ private struct DeskView: View {
     @State private var loading = false
     @State private var demo = false
     @State private var connecting = false
+    @State private var showingLogin = false
+    @State private var direct = false
+    @StateObject private var login = FunPayLogin()
 
     private let accent = Color(red: 0.26, green: 0.78, blue: 0.69)
     private var sales: [Sale] { dashboard?.period(days) ?? [] }
@@ -44,7 +47,7 @@ private struct DeskView: View {
                                 metric("Возвраты", "\(refunds.count)", "arrow.uturn.backward")
                             }
                             if !dashboard.complete {
-                                Label("Сервер загрузил часть истории за 90 дней.", systemImage: "exclamationmark.triangle")
+                                Label("Доступна часть истории за 90 дней.", systemImage: "exclamationmark.triangle")
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
                             if let error {
@@ -60,9 +63,9 @@ private struct DeskView: View {
                     ContentUnavailableView {
                         Label("FunPay Desk", systemImage: "chart.bar.xaxis")
                     } description: {
-                        Text(error ?? "Подключи сервер, чтобы увидеть баланс и продажи.")
+                        Text(error ?? "Войди в FunPay, чтобы увидеть баланс и продажи.")
                     } actions: {
-                        Button("Подключить сервер") { connecting = true }.buttonStyle(.borderedProminent)
+                        Button("Войти в FunPay") { showingLogin = true }.buttonStyle(.borderedProminent)
                         Button("Посмотреть демо") { demo = true; dashboard = .demo; error = nil }
                     }
                 }
@@ -94,8 +97,8 @@ private struct DeskView: View {
             NavigationStack {
                 Form {
                     Section("Подключение") {
-                        Text(demo ? "Демонстрационные данные" : address.isEmpty ? "Сервер не настроен" : address)
-                        Button("Настроить подключение") { connecting = true }
+                        Button("Войти в FunPay") { showingLogin = true }
+                        Button("Подключить свой сервер") { connecting = true }
                         if !address.isEmpty {
                             Button("Отключить", role: .destructive) {
                                 DeskKeychain.remove()
@@ -110,12 +113,22 @@ private struct DeskView: View {
         }
         .tint(accent)
         .overlay(alignment: .top) { if loading { ProgressView().padding(10).background(.regularMaterial, in: Capsule()) } }
+        .sheet(isPresented: $showingLogin) {
+            FunPayLoginSheet(login: login) { result in
+                direct = true
+                demo = false
+                dashboard = result
+                error = nil
+                selectCurrency()
+            }
+        }
         .sheet(isPresented: $connecting) {
             ConnectionView(address: address) { endpoint, token in
                 let result = try await DeskClient.fetch(address: endpoint, token: token)
                 try DeskKeychain.save(token)
                 address = endpoint
                 dashboard = result
+                direct = false
                 demo = false
                 error = nil
                 selectCurrency()
@@ -127,6 +140,20 @@ private struct DeskView: View {
     }
 
     private func reload() async {
+        if direct && !demo {
+            guard !loading else { return }
+            loading = true
+            defer { loading = false }
+            do {
+                dashboard = try await login.dashboard()
+                selectCurrency()
+                error = nil
+            } catch {
+                self.error = (error as? FunPayLogin.LoginError)?.errorDescription
+                    ?? "Не удалось обновить продажи. Проверь вход в FunPay."
+            }
+            return
+        }
         guard !loading, !demo, !address.isEmpty, let token = DeskKeychain.read() else { return }
         let endpoint = address
         loading = true
@@ -151,7 +178,7 @@ private struct DeskView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(demo ? "Демо · баланс FunPay" : "Баланс FunPay", systemImage: "wallet.bifold")
                 .font(.subheadline)
-            Text(dashboard.balance.map { money($0, "RUB") } ?? "Недоступен")
+            Text(dashboard.balance.map { money($0, dashboard.balanceCurrency ?? "RUB") } ?? "Недоступен")
                 .font(.system(.largeTitle, design: .rounded, weight: .semibold))
                 .monospacedDigit()
             Text("Обновлено \(dashboard.updatedAt.formatted(date: .abbreviated, time: .shortened))")
