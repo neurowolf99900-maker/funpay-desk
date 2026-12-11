@@ -1,0 +1,35 @@
+name: Build iPhone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unsigned-ipa:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned iPhone app
+        run: |
+          set -euo pipefail
+          xcodebuild -project FunPayDesk.xcodeproj -scheme FunPayDesk -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p package/Payload
+          cp -R build/Build/Products/Release-iphoneos/FunPayDesk.app package/Payload/
+          (cd package && /usr/bin/zip -qr ../FunPayDesk-unsigned.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FunPayDesk-unsigned
+          path: FunPayDesk-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
